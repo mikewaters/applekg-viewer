@@ -1,12 +1,15 @@
-# applekg-reader
+# applekg-viewer
 
-A reader/web app for the Apple knowledge graph on MacOS.
+A reader/web app for the Apple knowledge graph on MacOS. Including, apparently, the apps you open and when.
 
 - IntelligencePlatform knowledge graph (`graph.db` and its derived databases)
 - Biome SEGB event streams
 - The older CoreDuet, Suggestions, Screen Time, Photos, Contacts, and Calendar stores. 
 
 A shell script copies the stores read-only (it needs Full Disk Access); the library parses the copies and loads them into DuckDB. 
+
+<img width="1904" height="1261" alt="image" src="https://github.com/user-attachments/assets/f81fd1fb-f7c9-4157-a35f-0c60dc578d4f" />
+
 
 ## Dependencies
 
@@ -46,3 +49,9 @@ This will open default browser to localhost:8765.
 ```bash
 just view
 ```
+
+## Some crazy shit
+
+Biome --> Streams --> App.InFocus
+<img width="1268" height="822" alt="image" src="https://github.com/user-attachments/assets/74720c16-ed59-4dc1-88f2-59cc20c539ca" />
+
