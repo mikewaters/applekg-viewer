@@ -196,6 +196,22 @@ CREATE TABLE IF NOT EXISTS calendar_occurrence (
     snapshot VARCHAR, event_pk BIGINT, start_at TIMESTAMPTZ, end_at TIMESTAMPTZ
 );
 
+-- ----------------------------------------------------------------- search --
+-- One searchable document per item across every source, built by the
+-- `search` ingest step (store.ingest_search) and indexed with DuckDB's
+-- full-text extension (schema fts_main_search_doc; see api.AppleData.search).
+CREATE TABLE IF NOT EXISTS search_doc (
+    snapshot VARCHAR,
+    doc_id VARCHAR,                -- source:ref@snapshot (unique)
+    source VARCHAR,                -- biome | biome_set | graph | contact | calendar | message_contact
+                                   -- | interaction | knowledgeC | photo_moment | photo_person
+    ref VARCHAR,                   -- key of the item in its own table (see AppleData.search_item)
+    title VARCHAR,                 -- stream, set, name, summary ...
+    ts TIMESTAMPTZ,
+    body VARCHAR,                  -- every string in the item, decoded JSON included
+    fields JSON                    -- structured values, named protobuf fields included (search filters)
+);
+
 -- ------------------------------------------------------------------ views --
 -- Every dated appearance of a calendar event: one-off events at their own time,
 -- repeating ones at each cached occurrence.

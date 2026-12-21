@@ -16,8 +16,8 @@ from typing import Any, Callable, Iterator
 
 from nicegui import ui
 
-from . import known_fields
-from .api import AppleData
+from . import known_fields, search
+from .api import AppleData, Query
 
 MAX_CELL = 140
 
@@ -63,6 +63,58 @@ def grid(rows: list[dict], on_click: Callable[[dict], None] | None = None, page:
     ).props("dense flat bordered" + (" wrap-cells" if wrap else "")).classes("w-full")
     if on_click:
         t.on("rowClick", lambda e: on_click(rows[e.args[1]["_i"]]), [[], ["_i"], None])
+        t.classes("cursor-pointer")
+    return t
+
+
+PAGE_SIZES = [10, 20, 50, 100, 250, 500]
+
+
+def paged_grid(data: AppleData, q: Query, on_click: Callable[[dict], None] | None = None, page: int = 20,
+               columns: list[str] | None = None, wrap: bool = True,
+               transform: Callable[[list[dict]], None] | None = None) -> ui.table | None:
+    """A table over a whole query, fetched one page at a time from DuckDB.
+
+    Paging and column sorting run on the server, so every row is reachable
+    however large the result. ``transform`` may add fields to each page's rows."""
+    total = data.count(q)
+    current: list[dict] = []
+
+    def fetch(pg: dict) -> list[dict]:
+        size = int(pg.get("rowsPerPage") or page)
+        number = max(1, int(pg.get("page") or 1))
+        rows = data.page(q, (number - 1) * size, size, pg.get("sortBy") or None, bool(pg.get("descending")))
+        if transform:
+            transform(rows)
+        current[:] = rows
+        return rows
+
+    first = fetch({"rowsPerPage": page, "page": 1})
+    ui.label(f"{total:,} rows").classes("text-sm text-gray-500")
+    if not first:
+        return None
+    cols = columns or list(first[0].keys())
+
+    def shown(rows: list[dict]) -> list[dict]:
+        return [{"_i": i, **{c: cell(r.get(c)) for c in cols}} for i, r in enumerate(rows)]
+
+    t = ui.table(
+        columns=[{"name": c, "label": c, "field": c, "align": "left", "sortable": True,
+                  "classes": "whitespace-nowrap" if c in ("ts", "start_at", "written_at", "first", "last") else ""}
+                 for c in cols],
+        rows=shown(first), row_key="_i",
+        pagination={"rowsPerPage": page, "page": 1, "sortBy": None, "descending": False, "rowsNumber": total},
+    ).props("dense flat bordered" + (" wrap-cells" if wrap else "")).classes("w-full")
+    t._props["rows-per-page-options"] = sorted(set(PAGE_SIZES + [page]))
+
+    def on_request(e) -> None:
+        pg = e.args["pagination"]
+        t.rows = shown(fetch(pg))
+        t.pagination = {**pg, "rowsNumber": total}
+
+    t.on("request", on_request)
+    if on_click:
+        t.on("rowClick", lambda e: on_click(current[e.args[1]["_i"]]), [[], ["_i"], None])
         t.classes("cursor-pointer")
     return t
 
@@ -115,10 +167,12 @@ class Viewer:
             ui.label(str(self.db)).classes("text-xs opacity-70")
 
         with ui.tabs().classes("w-full") as tabs:
-            names = ["Overview", "People", "Contacts", "Calendar", "Graph", "Activity", "Biome", "Photos", "SQL"]
+            names = ["Overview", "Search", "People", "Contacts", "Calendar", "Graph", "Activity", "Biome", "Photos",
+                     "SQL"]
             tab = {n: ui.tab(n) for n in names}
         with ui.tab_panels(tabs, value=tab["Overview"]).classes("w-full"):
-            for n, fn in [("Overview", self.overview), ("People", self.people), ("Contacts", self.contacts),
+            for n, fn in [("Overview", self.overview), ("Search", self.search), ("People", self.people),
+                          ("Contacts", self.contacts),
                           ("Calendar", self.calendar), ("Graph", self.graph),
                           ("Activity", self.activity), ("Biome", self.biome), ("Photos", self.photos),
                           ("SQL", self.sql)]:
@@ -131,6 +185,89 @@ class Viewer:
             r.refresh()
         self.activity_body.refresh()
         self.calendar_body.refresh()
+        self.search_body.refresh()
+
+    # ---------------------------------------------------------- search
+    def search(self) -> None:
+        self.find = {"q": "", "source": None}
+        sources = {s["source"]: f'{s["source"]} ({s["docs"]:,})' for s in self.d.search_sources()}
+
+        def go() -> None:
+            self.find["q"] = box.value or ""
+            self.search_body.refresh()
+
+        with ui.row().classes("items-center gap-4"):
+            box = ui.input("Search everything", placeholder="words, names, app ids ...").props(
+                "clearable dense outlined autofocus").classes("w-[28rem]").on("keydown.enter", go)
+            ui.select(sources, label="Source", clearable=True,
+                      on_change=lambda e: (self.find.update(source=e.value), self.search_body.refresh(),
+                                           self.search_help.refresh())
+                      ).props("dense").classes("w-60")
+            ui.button("Search", on_click=go).props("unelevated")
+        ui.label(("Words are ranked by full-text search (stemmed: 'meeting' also finds 'meetings')."
+                  if self.d.has_search_index else
+                  "No full-text index in this store (re-run ingest): words match as substrings.")
+                 + " Filter on structured fields with name:value (contains; * wildcard), name=value (exact), "
+                   "name>value or name<value (numbers, or ts>2026-12-01). Quote values with spaces. "
+                   'Example: bundle_id:ghostty ts>2026-12-20   or   summary:"birthday party" source:calendar'
+                 ).classes("text-sm text-gray-500")
+        self.search_help()
+        self.search_body()
+
+    @ui.refreshable
+    def search_help(self) -> None:
+        src = (getattr(self, "find", {}) or {}).get("source")
+        names = self.d.search_fields(src)
+        if names:
+            shown = ", ".join(names[:80]) + (" …" if len(names) > 80 else "")
+            ui.label(f"Fields{' in ' + src if src else ''}: {shown}").classes("text-xs text-gray-500")
+
+    @ui.refreshable
+    def search_body(self) -> None:
+        q = (getattr(self, "find", {}) or {}).get("q", "").strip()
+        if not q:
+            return
+        words = [w.lower() for w in search.parse(q)[0].split()]
+
+        def snippet(rows: list[dict]) -> None:
+            for r in rows:
+                body = r["body"] or ""
+                low = body.lower()
+                at = min([i for i in (low.find(w[: max(3, len(w) - 2)]) for w in words) if i >= 0], default=0)
+                f = json.loads(r["fields"]) if isinstance(r["fields"], str) else (r["fields"] or {})
+                # named fields first, raw protobuf field numbers after; empty values left out
+                r["fields"] = {k: v for k, v in sorted(f.items(), key=lambda kv: kv[0][:1].isdigit())
+                               if v not in (None, "", [], {}) and k != "stream"}
+                start = max(0, at - 50)
+                r["match"] = ("…" if start else "") + body[start:start + 160] + ("…" if len(body) > start + 160 else "")
+
+        try:
+            query = self.d.search_query(q, self.find.get("source"))
+        except ValueError as e:
+            ui.label(str(e)).classes("text-red-600 text-sm")
+            return
+        paged_grid(self.d, query, on_click=self._open_hit, page=20,
+                   columns=["score", "ts", "source", "title", "fields", "match"], transform=snippet)
+
+    def _open_hit(self, h: dict) -> None:
+        src, ref = h["source"], h["ref"]
+        if src == "contact":
+            self._contact_dialog(ref)
+        elif src == "calendar":
+            self._event_dialog(int(ref), h["snapshot"])
+        elif src == "graph":
+            self._entity_dialog(int(ref))
+        else:
+            item = self.d.search_item(src, ref, h["snapshot"]) or {}
+            for k, v in item.items():  # show nested JSON as JSON, not as escaped strings
+                if isinstance(v, str) and v[:1] in "{[":
+                    try:
+                        item[k] = json.loads(v)
+                    except ValueError:
+                        pass
+            if src == "biome" and isinstance(item.get("decoded"), dict):
+                item["fields"] = known_fields.named(item.get("stream"), item["decoded"])
+            json_dialog(f"{src}: {h['title'] or ref}", item)
 
     # ---------------------------------------------------------- overview
     @ui.refreshable
@@ -204,10 +341,9 @@ class Viewer:
 
         @ui.refreshable
         def table() -> None:
-            rows = self.d.address_book(state["q"] or None)
-            ui.label(f"{len(rows):,} cards").classes("text-sm text-gray-500")
-            grid(rows, on_click=lambda r: self._contact_dialog(r["uid"]), page=20,
-                 columns=["display_name", "kind", "organization", "job_title", "emails", "phones", "groups"])
+            paged_grid(self.d, self.d.address_book_query(state["q"] or None),
+                       on_click=lambda r: self._contact_dialog(r["uid"]), page=20,
+                       columns=["display_name", "kind", "organization", "job_title", "emails", "phones", "groups"])
 
         ui.input("Search name, organisation or email",
                  on_change=lambda e: (state.update(q=e.value or ""), table.refresh())).props(
@@ -267,11 +403,11 @@ class Viewer:
         end = str(date.fromisoformat(end_day) + timedelta(days=1))
         with ui.row().classes("w-full no-wrap gap-4"):
             with ui.column().classes("w-2/3"):
-                rows = self.d.calendar_entries(start, end)
-                ui.label(f"{len(rows)} events; click one for details").classes("font-medium")
-                grid(rows, on_click=lambda r: self._event_dialog(r["event_pk"], r["snapshot"]), page=20,
-                     columns=["start_at", "end_at", "summary", "calendar", "location", "attendee_count", "repeats"],
-                     wrap=False)
+                ui.label("Events; click one for details").classes("font-medium")
+                paged_grid(self.d, self.d.calendar_entries_query(start, end),
+                           on_click=lambda r: self._event_dialog(r["event_pk"], r["snapshot"]), page=20,
+                           columns=["start_at", "end_at", "summary", "calendar", "location", "attendee_count",
+                                    "repeats"], wrap=False)
             with ui.column().classes("w-1/3"):
                 ui.label("Calendars").classes("font-medium")
                 grid(self.d.calendars(), columns=["store", "calendar", "events", "reminders"], page=20)
@@ -306,8 +442,8 @@ class Viewer:
 
         @ui.refreshable
         def table() -> None:
-            rows = self.d.entities(state["cls"], state["q"] or None)
-            grid(rows, on_click=lambda r: self._entity_dialog(r["entity"]), page=20)
+            paged_grid(self.d, self.d.entities_query(state["cls"], state["q"] or None),
+                       on_click=lambda r: self._entity_dialog(r["entity"]), page=20)
 
         with ui.row().classes("items-center gap-4"):
             ui.select(opts, label="Class", clearable=True,
@@ -367,7 +503,7 @@ class Viewer:
                 }).classes("w-full h-96")
             with ui.column().classes("w-3/5"):
                 ui.label("Timeline").classes("font-medium")
-                grid(self.d.timeline(start, end, limit=2000), page=15, wrap=False)
+                paged_grid(self.d, self.d.timeline_query(start, end), page=15, wrap=False)
 
     # ---------------------------------------------------------- biome
     @ui.refreshable
@@ -385,23 +521,27 @@ class Viewer:
 
     def _stream_dialog(self, r: dict) -> None:
         stream = r["stream"]
-        recs = self.d.stream_records(stream, state=None)
-        for x in recs:  # the field names we know (known_fields.py), next to the raw JSON
-            x["fields"] = known_fields.named(stream, json.loads(x["decoded"])) if x["decoded"] else None
+        def name_fields(recs: list[dict]) -> None:  # known field names (known_fields.py) next to the raw JSON
+            for x in recs:
+                x["fields"] = known_fields.named(stream, json.loads(x["decoded"])) if x["decoded"] else None
+
         cols = ["ts", "origin", "state", "fields", "decoded"] if known_fields.STREAMS.get(stream) else \
             ["ts", "origin", "device", "state", "crc_ok", "decoded"]
-        with modal(f"{stream}: latest {len(recs)} records", "76rem"):
-            grid(recs, columns=cols, page=12,
-                 on_click=lambda x: json_dialog(f"{stream} at {cell(x['ts'])}", x["decoded"]))
+        with modal(f"{stream}: records, newest first (sort or page through all of them)", "76rem"):
+            paged_grid(self.d, self.d.stream_records_query(stream, state=None), columns=cols, page=20,
+                       transform=name_fields,
+                       on_click=lambda x: json_dialog(f"{stream} at {cell(x['ts'])}", x["decoded"]))
 
     def _set_dialog(self, r: dict) -> None:
         name = r["set_name"]
-        items = self.d.set_items(name, source=r["source"], live_only=False, limit=300)
-        for x in items:
-            x["content"] = known_fields.named_set(name, "content",
-                                                  (json.loads(x["content_decoded"] or "null") or {}).get("value"))
-        with modal(f"{name} {('@ ' + r['source']) if r['source'] else ''}: {len(items)} items", "76rem"):
-            grid(items, page=12, columns=["written_at", "deleted_at", "set_key", "content", "fields"],
+        def name_content(items: list[dict]) -> None:
+            for x in items:
+                x["content"] = known_fields.named_set(
+                    name, "content", (json.loads(x["content_decoded"] or "null") or {}).get("value"))
+
+        with modal(f"{name} {('@ ' + r['source']) if r['source'] else ''}", "76rem"):
+            paged_grid(self.d, self.d.set_items_query(name, source=r["source"], live_only=False), page=20,
+                       transform=name_content, columns=["written_at", "deleted_at", "set_key", "content", "fields"],
                  on_click=lambda x: json_dialog(name, {
                      "content": json.loads(x["content_decoded"] or "null"),
                      "metacontent": json.loads(x["metacontent_decoded"] or "null"),
@@ -415,12 +555,11 @@ class Viewer:
         with ui.row().classes("w-full no-wrap gap-4"):
             with ui.column().classes("w-1/2"):
                 ui.label("Moments").classes("font-medium")
-                grid(d.moments(), columns=["start_at", "title", "asset_count", "latitude", "longitude"], page=15)
+                paged_grid(d, d.moments_query(), columns=["start_at", "title", "asset_count", "latitude", "longitude"],
+                           page=15)
             with ui.column().classes("w-1/2"):
                 ui.label("People by face count").classes("font-medium")
-                grid(d.sql(f"""SELECT coalesce(nullif(full_name, ''), '(unnamed)') AS name, face_count, verified_type,
-                                      md_id FROM photo_person WHERE merge_target_pk IS NULL{w}
-                               ORDER BY face_count DESC LIMIT 300""", p), page=15)
+                paged_grid(d, d.photo_people_query(), page=15)
 
     # ---------------------------------------------------------- SQL
     def sql(self) -> None:
@@ -444,10 +583,17 @@ class Viewer:
 
         def run() -> None:
             out.clear()
+            status.set_text("")
+            text = editor.value.strip().rstrip(";")
             try:
-                rows = self.d.sql(editor.value, limit=1000)
+                with out:  # a query: page through all of it
+                    paged_grid(self.d, Query(text), on_click=lambda r: json_dialog("Row", r), page=20, wrap=False)
+                return
+            except Exception:  # not a plain SELECT (SHOW, DESCRIBE, PRAGMA ...) or an error
+                out.clear()
+            try:
+                rows = self.d.sql(text, limit=1000)
             except Exception as e:  # show DuckDB errors to the user
-                status.set_text("")
                 with out:
                     ui.label(str(e)).classes("text-red-600 whitespace-pre-wrap font-mono text-sm")
                 return

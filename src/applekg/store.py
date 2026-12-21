@@ -15,6 +15,7 @@ Steps, in order:
     contacts     contact                      (every AddressBook-v22.abcddb)
     calendar     calendar_event, calendar_occurrence (Calendar.sqlitedb)
     mirror       <schema>.<table> + mirror_table (every other SQLite db)
+    search       search_doc + full-text index (applekg.search)
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from pathlib import Path
 
 import duckdb
 
-from . import biome_sets, codec, mirror, protobuf, segb
+from . import biome_sets, codec, mirror, protobuf, search, segb
 from .graph import KnowledgeGraph, entity_ref
 from .calendars import CalendarStore
 from .contacts import AddressBook
@@ -41,7 +42,7 @@ from .snapshot import DATA_DIR, Snapshot, SnapshotFile, is_sqlite, working_copy
 DEFAULT_DB = DATA_DIR / "applekg.duckdb"
 TYPED_SQLITE = ("graph.db", "Set.db", "interactionC.db", "knowledgeC.db", "Photos.sqlite")
 STEPS = ("catalog", "graph", "streams", "sets", "interactions", "knowledge", "photos", "contacts", "calendar",
-         "mirror")
+         "mirror", "search")
 
 
 def schema_sql() -> str:
@@ -328,10 +329,17 @@ def ingest_mirror(con, snapshot: Snapshot, max_rows: int = 500_000) -> int:
     return total
 
 
+def ingest_search(con, snapshot: Snapshot) -> int:
+    """Search documents from the typed tables above, then the full-text index."""
+    n = search.build_docs(con, snapshot.name)
+    search.build_index(con)
+    return n
+
+
 STEP_FUNCS: dict[str, Callable] = {
     "catalog": ingest_catalog, "graph": ingest_graph, "streams": ingest_streams, "sets": ingest_sets,
     "interactions": ingest_interactions, "knowledge": ingest_knowledge, "photos": ingest_photos,
-    "contacts": ingest_contacts, "calendar": ingest_calendar, "mirror": ingest_mirror,
+    "contacts": ingest_contacts, "calendar": ingest_calendar, "mirror": ingest_mirror, "search": ingest_search,
 }
 
 
@@ -354,6 +362,8 @@ def prune_snapshots(keep: Iterable[str], db_path: Path = DEFAULT_DB) -> int:
             if n:
                 con.execute(f"DELETE FROM {t} WHERE snapshot NOT IN ({marks})", keep)
                 removed += n
+        if removed:
+            search.build_index(con)
         return removed
     finally:
         con.close()

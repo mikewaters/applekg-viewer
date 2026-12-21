@@ -127,6 +127,27 @@ skipped when they are FTS shadow tables, `-fullRebuild` twins, or larger than
 500,000 rows (the reason is in `skipped`). Column types are inferred from the
 values; blobs are kept raw (decode with `applekg.codec.decode_blob`).
 
+## 7b. Search
+
+| table | source | contents |
+|---|---|---|
+| `search_doc` | the typed tables above (`ingest` step `search`) | one document per item: `source` (biome, biome_set, graph, contact, calendar, message_contact, interaction, knowledgeC, photo_moment, photo_person), `ref` (its key in its own table), `title`, `ts`, `body` (every string in it, decoded JSON included), `fields` (JSON of its structured values: named protobuf fields such as App.InFocus `bundle_id` / `short_version`, the raw field numbers, and the item's own columns), `doc_id` |
+
+`search` builds a DuckDB full-text index over `title` and `body` (schema
+`fts_main_search_doc`; BM25 ranking, English stemming and stopwords). The
+index does not follow later changes to the table, so ingest rebuilds it.
+Queries mix free words (ranked) with field filters on `fields`:
+`bundle_id:ghostty` (contains, `*` wildcard), `bundle_id=com.apple.mail`
+(exact), `short_version>1.4`, `face_count>=10`, `ts>2026-12-01`,
+`source:biome`, `summary:"birthday party"`. With only filters, results are
+newest first. `d.search_fields(source)` lists the field names.
+From Python: `d.search("dentist")`, `d.search_query(...)` for paging, and
+`d.search_item(source, ref, snapshot)` for the row behind a hit. In SQL:
+
+    LOAD fts;
+    SELECT * FROM (SELECT source, title, ts, fts_main_search_doc.match_bm25(doc_id, 'dentist') AS score
+                   FROM search_doc) WHERE score IS NOT NULL ORDER BY score DESC LIMIT 20;
+
 ## 8. Example queries
 
 ```sql

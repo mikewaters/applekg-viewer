@@ -419,6 +419,12 @@ def build(path: Path = MOCK_DB, seed: int = 7, days: int = 21) -> dict[str, int]
                           "schema_name": "ip_artifacts_entitytagging_entitytagging", "table_name": "tags",
                           "rows": len(tags), "skipped": None}])
     counts["ip_artifacts_entitytagging_entitytagging.tags"] = len(tags)
+
+    # ---------------------------------------------------------- search documents and index
+    from . import search
+
+    counts["search_doc"] = sum(search.build_docs(con, s) for s in (USER_SNAP, SYS_SNAP))
+    search.build_index(con)
     con.execute("CHECKPOINT")
     con.close()
     return counts

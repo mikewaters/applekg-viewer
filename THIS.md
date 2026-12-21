@@ -26,7 +26,8 @@ just view-mock     # a fake store with invented data (mock/applekg-mock.duckdb)
 
 A NiceGUI app (`applekg.viewer`) over the master store, read-only and bound
 to localhost. Tabs: **Overview** (counts, activity per day, biggest streams
-and sets), **People** (person mentions across sources), **Contacts** (cards;
+and sets), **Search** (ranked full-text search across every source; click a
+result to open it), **People** (person mentions across sources), **Contacts** (cards;
 click one for all its details and the calendar events it attended),
 **Calendar** (events in a date range, repeating ones expanded; click for
 attendees), **Graph** (entities by
@@ -34,7 +35,9 @@ class; click one for its facts and relationships, click a relationship to
 follow it), **Activity** (top apps and a merged timeline for a date range),
 **Biome** (streams and Sets; click through to records and decoded JSON, with
 known field names), **Photos** (moments, people by face count) and **SQL**
-(any query, first 1,000 rows). The snapshot picker in the header filters
+(any query). Every table pages through its whole result on the server: use
+the page controls and rows-per-page, and click a column to sort all rows by
+it, not just the visible page. The snapshot picker in the header filters
 everything. A mock store shows an orange header and a MOCK DATA badge.
 
 `applekg.mock` builds the fake store from a fixed seed: invented names, public
@@ -103,6 +106,7 @@ nor the snapshot is ever written.
 | `photos` | Photos.sqlite people, faces, assets, moments |
 | `contacts` | AddressBook-v22.abcddb cards (Contacts) |
 | `calendars` | Calendar.sqlitedb events, reminders, attendees, occurrences |
+| `search` | `search_doc` documents from every source + DuckDB full-text index |
 | `coredata` | Core Data helpers |
 | `mirror` | generic SQLite → DuckDB copier for everything else |
 | `store` | the master store and ingest steps |
