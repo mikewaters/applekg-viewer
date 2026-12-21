@@ -54,6 +54,12 @@ origin (`local`, `remote`, `local/tombstone`, `remote/tombstone`), device, file,
 state (Written / Deleted), ts, crc_ok, payload (raw), decoded (JSON).
 Deleted records are tombstones; their payload is usually not decodable.
 
+`device` is empty for this Mac's own records. For `remote` records it is the
+ID of the device that wrote them, and matches `device_identifier` in
+`biome_sync_sync."DevicePeer"` (compare in upper case). `platform` there is
+1 iPad, 2 iPhone, 3 and 4 Mac, 6 Watch. Section 8 has a query for iPhone
+records. `kg_fact` has no such column.
+
 Views over identified streams:
 
 | view | from | columns |
@@ -166,6 +172,15 @@ SELECT c.display_name, count(*) n
 FROM interaction i, unnest(i.recipient_pks) r(pk)
 JOIN interaction_contact c ON c.snapshot = i.snapshot AND c.pk = r.pk
 WHERE i.direction = 1 GROUP BY 1 ORDER BY n DESC LIMIT 20;
+
+-- Records synced from an iPhone, by stream
+SELECT stream, count(*) AS records, min(ts) AS first, max(ts) AS last
+FROM biome_record r
+WHERE origin = 'remote' AND state = 'Written'
+  AND EXISTS (SELECT 1 FROM biome_sync_sync."DevicePeer" p
+              WHERE p.snapshot = r.snapshot AND TRY_CAST(p.platform AS INTEGER) = 2
+                AND upper(CAST(p.device_identifier AS VARCHAR)) = upper(r.device))
+GROUP BY 1 ORDER BY 2 DESC;
 
 -- Extracted flights
 SELECT written_at, content_decoded FROM biome_set_item

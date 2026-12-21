@@ -43,6 +43,13 @@ Run wherever; ingests into duckdb:
 just ingest
 ```
 
+## iPhone data
+Biome syncs some streams from your iPhone to your Mac. To see which ones you have (counts and dates only):
+
+```bash
+uv run python tools/check_iphone_data.py
+```
+
 ## View
 This will open default browser to localhost:8765.
 

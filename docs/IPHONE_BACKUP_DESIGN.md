@@ -1,7 +1,9 @@
 # Reading the iPhone's knowledge stores from a local backup
 
-Status: **design only, nothing implemented.** Written 2026-12-21 against the
-working tree of that day. No backup or personal data was opened to write it.
+Status: **the backup reader is design only.** The one part that exists is
+`tools/check_iphone_data.py`, which confirmed that iPhone Biome data already
+reaches the Mac (§3). Written 2026-12-21 against the working tree of that day.
+No backup or personal data was opened to write it.
 
 The core path was tried once in a throwaway script on **invented data**: a small
 encrypted backup was decrypted with the chosen library, laid out as in §6 and
@@ -25,10 +27,10 @@ How sure each claim is:
    communicate with), PersonalizationPortrait (topics, named entities,
    locations), Contacts, Calendar and the Photos database. The first two are
    only there when the backup is **encrypted**.
-3. **Some iPhone Biome data may already be on the Mac.** Biome syncs some
-   streams between devices, and applekg already loads those rows with
-   `origin = 'remote'`. Labelling them by device is the cheapest way to get
-   iPhone activity such as app focus (§3).
+3. **Some iPhone Biome data is already on the Mac**, confirmed on 2026-12-21.
+   Biome syncs some streams between devices, and applekg already loads those
+   rows with `origin = 'remote'`. Mike wants Biome first and the knowledge
+   graph second, so this route comes before any backup work (§3).
 4. The reader is small: decrypt selected files into a second live copy,
    `data/snapshots/iphone/`, and run the existing ingest on it. Every row
    already carries `snapshot`, so that column separates the devices. One new
@@ -94,26 +96,31 @@ same folder layout and ingested by today's readers.
 - iLEAPP decodes `platform` as 1 iPad, 2 iPhone, 3 and 4 Mac, 6 Watch [5].
 - On 11 of the 15 iPhone images in iLEAPP's App.InFocus notes, some records
   came from other devices [5]. So that stream does sync between devices.
+- `remote/` folders are named by the ID of the device that wrote the data, and
+  `DevicePeer` maps IDs to devices; only some data syncs [9]. [source]
 
-Not known: which of this Mac's remote rows came from the iPhone. Mike can
-check with `just duck` (it returns counts and dates only):
+**Confirmed on Mike's Mac, 2026-12-21:** iPhone Biome records are in the master
+store. Mike ran `tools/check_iphone_data.py` (RUNBOOK §2a), which matches
+`biome_record.device` to `DevicePeer.device_identifier`. The streams, counts
+and dates it listed have not been recorded here.
 
-```sql
-SELECT p.platform, r.stream, count(*) AS records, min(r.ts) AS first, max(r.ts) AS last
-FROM biome_record r
-LEFT JOIN (SELECT DISTINCT snapshot, device_identifier, platform
-           FROM biome_sync_sync."DevicePeer") p
-  ON p.snapshot = r.snapshot
- AND CAST(p.device_identifier AS VARCHAR) = r.device
-WHERE r.origin LIKE 'remote%'
-GROUP BY ALL ORDER BY records DESC;
-```
+To query the records, see "Records synced from an iPhone" in SCHEMA.md §8.
 
-If `platform` is NULL everywhere, the folder name is not `device_identifier`
-[probe]; try `ids_device_identifier`.
+What this does not give:
 
-If platform 2 shows up, add a `biome_device` view (device, platform label) and
-a device column in `app_focus` and the viewer. That needs no backup.
+- **All of the iPhone's Biome data.** A stream that does not sync is not here,
+  and a local backup does not hold it either (§2.2).
+- **The iPhone's knowledge graph.** No source found says `graph.db` syncs, and
+  `kg_fact` records no device, so `kg_*` is treated as the Mac's own graph.
+  Two Siri tables built beside it do record a source device:
+  `ip_artifacts_siri_remembers_view.interactions` and
+  `ip_artifacts_siri_defaultresolverinteractions_view.events`.
+
+If iPhone app usage stops arriving, check that Screen Time's "Share Across
+Devices" is on for both devices [10].
+
+Next, not built: a `biome_device` view (device, platform label) and a device
+column in `app_focus` and the viewer. That needs no backup.
 
 ## 4. Flow
 
@@ -358,7 +365,7 @@ must not add them up, though:
 | Phase | Build | Done when |
 |---|---|---|
 | 0. Probe | `iphone list`, `iphone probe` | Mike has run it on an encrypted backup and §2 is corrected from the result |
-| 1. Label synced Biome | the query in §3, then the `biome_device` view | app focus can be split by device, or the query shows no iPhone rows |
+| 1. Label synced Biome | the check in §3 (**done**), then the `biome_device` view | app focus can be split by device |
 | 2. Extract | `iphone sync`, `live_snapshots`, new `snapshot` columns, prune fix, guard rules | two runs in a row leave the same files and row counts; the Mac's rows are untouched |
 | 3. Contacts and viewer | `contacts_ios.py`, device picker | no total adds the two devices together |
 | 4. Archive | `iphone archive` | an archive is ingested only when named |
@@ -375,8 +382,9 @@ rows with equal `pk` stay apart, and plain ingest keeps both snapshots.
 
 ## 10. Decisions for Mike
 
-1. **Is the second tier worth building?** Recommended: run phases 0 and 1
-   first, since both are small and show what phases 2 to 4 would add.
+1. **Is the second tier worth building?** Recommended: finish phase 1
+   first, since it serves the Biome priority. A backup adds neither Biome nor
+   the graph, so run phase 0 only if the §2.1 stores are wanted too.
 2. **Messages, calls, Safari and Health.** Recommended: leave out for now. If
    wanted later, load call and message metadata without message text.
 
@@ -399,3 +407,6 @@ When this is built, SPEC.md §1 must drop "iOS backups" from its non-goals.
 7. pymobiledevice3, `cli/backup.py` and `docs/guides/troubleshooting.md`:
    https://github.com/doronz88/pymobiledevice3
 8. iphone_backup_decrypt: https://github.com/jsharkey13/iphone_backup_decrypt
+9. Belkasoft, Biome artifacts: https://belkasoft.com/biome-forensics-artifacts
+10. ActivityWatch, aw-import-screentime:
+    https://github.com/ActivityWatch/aw-import-screentime
