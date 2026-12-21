@@ -47,6 +47,28 @@ snapshot from the store, so nothing is counted twice.
     just peek-stream App.InFocus --reveal                 # truncated text, contacts still masked
     uv run applekg peek-set biome/sets/Default/App.InstalledApp/Database/Set.db --shape   # field types only
 
+## 2a. Check for iPhone data
+
+    uv run python tools/check_iphone_data.py   # Mike only: it opens the real store
+
+Run it after `just ingest`. It reads the store read-only, needs no Full Disk
+Access, and prints device types, OS builds, stream names, counts and dates.
+It prints no device names, identifiers or contents. The last line is:
+
+- **YES**: live Biome records from an iPhone are in the store. The list above
+  shows which streams and dates.
+- **UNCLEAR**: there are remote records, but their device is not in Biome's
+  device list.
+- **NO**: no live iPhone records in this copy. Turn on Screen Time's "Share
+  Across Devices" on the iPhone and the Mac, give iCloud time to sync, then
+  sync and ingest again. That setting is documented for app usage
+  (https://github.com/ActivityWatch/aw-import-screentime); whether it affects
+  other streams is not known.
+
+Only some of the iPhone's Biome data syncs to the Mac. Nothing found so far
+shows that its knowledge graph does, so treat `kg_*` as the Mac's own graph.
+Details: `docs/IPHONE_BACKUP_DESIGN.md` §3.
+
 ## 2b. Viewer
 
     just view        # real store, http://127.0.0.1:8765 (Mike only)

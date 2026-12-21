@@ -353,6 +353,10 @@ sourceConfidence are empty.
   with FTS), `Games.RecentlyPlayed`, telemetry indexes.
 - **sync.db**: DevicePeer 15, CKAtom 67k, CRDTLocation 1.9k,
   AtomMergedLog 2.9k, SyncSessionLog 45, CKRecord 107.
+- **iPhone records**: present among the `remote/` records, confirmed by Mike
+  on 2026-12-21 with `tools/check_iphone_data.py`. The stream counts above
+  include records from other devices. The per-stream iPhone counts are not
+  recorded here.
 
 ### 9.5 Other stores
 
