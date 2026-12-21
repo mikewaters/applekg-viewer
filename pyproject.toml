@@ -1,0 +1,33 @@
+[project]
+name = "applekg"
+version = "0.1.0"
+description = "Read-only parsers for Apple on-device knowledge stores (IntelligencePlatform graph, Biome SEGB streams)"
+readme = "README.md"
+authors = [
+    { name = "Mike Waters", email = "mike@mikewaters.net" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "ccl-segb",
+    "duckdb>=2.0.1",
+    "nicegui>=4.2.0",
+    "pyarrow>=26.0.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+ccl-segb = { git = "https://github.com/cclgroupltd/ccl-segb" }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[project.scripts]
+applekg = "applekg.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
