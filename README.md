@@ -1,6 +1,6 @@
 # applekg-viewer
 
-A reader/web app for the Apple knowledge graph on MacOS. Including, apparently, the apps you open and when.
+A reader/web app for the Apple knowledge graph on MacOS. Including, apparently, [the apps you open on your Mac and when](https://belkasoft.com/biome-forensics-artifacts).
 
 - IntelligencePlatform knowledge graph (`graph.db` and its derived databases)
 - Biome SEGB event streams
