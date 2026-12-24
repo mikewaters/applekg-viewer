@@ -28,6 +28,7 @@ from pathlib import Path
 
 import duckdb
 
+from . import table_docs
 from .snapshot import open_readonly
 
 GROUP_PREFIX = {
@@ -191,3 +192,4 @@ def _ensure_table(con, schema: str, tname: str, cols: list[str], types: list[str
     for c, t in zip(cols, types):
         if table_name(c) not in have:
             con.execute(f"ALTER TABLE {full} ADD COLUMN {_qi(table_name(c))} {t}")
+    table_docs.comment_on(con, schema, tname)

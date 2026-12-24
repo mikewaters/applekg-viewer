@@ -47,6 +47,16 @@ snapshot from the store, so nothing is counted twice.
     just peek-stream App.InFocus --reveal                 # truncated text, contacts still masked
     uv run applekg peek-set biome/sets/Default/App.InstalledApp/Database/Set.db --shape   # field types only
 
+Ingest also writes a comment on every table and view: what it holds and how
+sensitive it is. The text is in `src/applekg/table_docs.py`. To add or refresh
+the comments in an existing store without re-ingesting, stop the viewer and run:
+
+    just comment     # Mike only: it opens the real store; prints a count
+
+Read them in DuckDB with
+`SELECT schema_name, table_name, comment FROM duckdb_tables()` (views:
+`duckdb_views()`).
+
 ## 2a. Check for iPhone data
 
     uv run python tools/check_iphone_data.py   # Mike only: it opens the real store

@@ -6,6 +6,9 @@ the live copy `data/snapshots/current/` (re-running replaces its rows,
 never duplicates them). The DDL is `src/applekg/schema.sql`; print it with
 `uv run applekg schema`.
 
+What each table means for privacy is in `docs/DATA_PRIVACY.md`. The same text
+is stored as a comment on every table and view.
+
 Conventions:
 
 - Every row has `snapshot` (e.g. `20261221T020024Z`). User stores and system

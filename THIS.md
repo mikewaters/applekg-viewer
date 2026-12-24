@@ -8,6 +8,7 @@ PersonalizationPortrait. Everything loads into one DuckDB master store.
 - **SPEC.md**: what each Apple store is and what this Mac holds (section 9).
 - **SCHEMA.md**: the master schema, table by table, with example queries.
 - **RUNBOOK.md**: sync, ingest, the privacy guardrails.
+- **docs/DATA_PRIVACY.md**: what each table holds and what it means for privacy.
 
 ## Quick start
 

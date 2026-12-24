@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 
-from . import known_fields
+from . import known_fields, table_docs
 
 # A JSON string *value* (a string followed by , } or ], not a key followed by :)
 _STRINGS = r'"((?:[^"\\]|\\.)*)"\s*[,}\]]'
@@ -172,6 +172,7 @@ def build_index(con) -> bool:
         return False
     con.execute("PRAGMA create_fts_index('search_doc', 'doc_id', 'title', 'body', "
                 "stemmer = 'english', stopwords = 'english', overwrite = 1)")
+    table_docs.apply(con, INDEX_SCHEMA)
     return True
 
 
