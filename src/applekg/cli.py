@@ -4,6 +4,7 @@
     applekg inventory [SNAP]          schema-only inventory -> inventory/<SNAP>.{md,json}
     applekg ingest [SNAP]             run every reader into data/applekg.duckdb (prints counts only);
                                       no SNAP = every snapshot; --steps graph,sets,...
+    applekg comment                   add table descriptions to the existing store (docs/DATA_PRIVACY.md)
     applekg schema                    print the master schema (DuckDB DDL)
     applekg graph [SNAP]              class and predicate counts from graph.db
     applekg peek DB [TABLE]           a few masked rows of one table (DB relative to the snapshot,
@@ -169,6 +170,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("ingest")
     p.add_argument("snapshot", nargs="?", help="default: every snapshot")
     p.add_argument("--steps", default=",".join(store.STEPS), help="comma list of: " + ",".join(store.STEPS))
+    sub.add_parser("comment")
     sub.add_parser("schema")
     sub.add_parser("stats")
     sub.add_parser("mock")
@@ -230,6 +232,19 @@ def main(argv: list[str] | None = None) -> int:
                          "stop it and run ingest again")
             raise
         print(f"database: {store.DEFAULT_DB}")
+        return 0
+    if args.cmd == "comment":
+        import duckdb
+
+        try:
+            print(f"commented on {store.comment()} tables and views")
+        except FileNotFoundError as e:
+            sys.exit(f"no store at {e}: run `applekg ingest` first")
+        except duckdb.IOException as e:
+            if "lock" in str(e).lower():
+                sys.exit("the store is open in another program (probably `applekg view`); "
+                         "stop it and run comment again")
+            raise
         return 0
     if args.cmd == "schema":
         print(store.schema_sql())

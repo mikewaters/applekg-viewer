@@ -29,7 +29,7 @@ from pathlib import Path
 
 import duckdb
 
-from . import biome_sets, codec, mirror, protobuf, search, segb
+from . import biome_sets, codec, mirror, protobuf, search, segb, table_docs
 from .graph import KnowledgeGraph, entity_ref
 from .calendars import CalendarStore
 from .contacts import AddressBook
@@ -55,7 +55,21 @@ def connect(path: Path = DEFAULT_DB, read_only: bool = False) -> duckdb.DuckDBPy
     path.parent.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(str(path))
     _migrate(con)
+    table_docs.apply(con, "main")
     return con
+
+
+def comment(path: Path = DEFAULT_DB) -> int:
+    """Write table descriptions into an existing store. Returns how many.
+
+    Unlike ``connect`` this never migrates, so it cannot drop tables."""
+    if not path.exists():
+        raise FileNotFoundError(path)
+    con = duckdb.connect(str(path))
+    try:
+        return table_docs.apply(con)
+    finally:
+        con.close()
 
 
 def _migrate(con) -> None:

@@ -24,6 +24,10 @@ inventory SNAP="":
 ingest SNAP="":
     uv run applekg ingest {{SNAP}}
 
+# Add table descriptions to the existing store, without re-ingesting (for Mike)
+comment:
+    uv run applekg comment
+
 # Class and predicate counts from graph.db
 graph SNAP="":
     uv run applekg graph {{SNAP}}
